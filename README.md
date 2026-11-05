@@ -7,7 +7,7 @@ A synthesizer and sequencer about the links between geometry and sound. It is a 
 Browsers cannot speak Ableton Link, and MIDI and Bluetooth need the page to run from a secure address. The small bridge in `bridge/` handles both:
 
 ```
-cd Prototypes/Harmonices/bridge
+cd bridge
 npm install        # builds the Link module (needs Node 18+ and build tools: Xcode on Mac, Build Tools on Windows)
 npm start
 ```
