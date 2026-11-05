@@ -62,11 +62,22 @@ h3{font-weight:500;font-size:1rem}
 .ctl{display:grid;gap:2px;min-width:0}
 .ctl label,.ctl .lab{display:flex;justify-content:space-between;gap:8px;font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .ctl output{font-family:var(--font-mono);font-size:.72rem;letter-spacing:0;text-transform:none;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
-input[type=range]{width:100%;accent-color:var(--vc,var(--ink));margin:4px 0}
+input[type=range]{width:100%;accent-color:var(--vc,var(--ink));margin:2px 0;height:30px;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:var(--vc,var(--ink));border:3px solid var(--bg);box-shadow:0 0 0 1px var(--vc,var(--ink)),0 0 14px -2px var(--vc,var(--ink))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--vc,var(--ink));opacity:.55}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--vc,var(--ink));border:3px solid var(--bg);box-shadow:0 0 0 1px var(--vc,var(--ink)),0 0 14px -2px var(--vc,var(--ink))}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--vc,var(--v1))}
+input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--vc,var(--v1))}
 select{font:inherit;font-size:.86rem;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:999px;padding:6px 12px;max-width:100%}
 .transport .ctl{width:150px}
 .seg{display:inline-flex;flex-wrap:nowrap;border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px;background:var(--bg)}
 .seg button{font:inherit;font-size:.8rem;color:var(--muted);background:transparent;border:0;border-radius:999px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+.inspector .seg button{font-size:.88rem;padding:8px 15px}
+.inspector .ctl label{font-size:.72rem}
+.inspector .ctl output{font-size:.8rem}
 .seg button[aria-pressed="true"]{background:var(--raise);color:var(--ink);box-shadow:inset 0 0 0 1px var(--vc,var(--faint))}
 .modes{flex-wrap:wrap}
 button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--vc,var(--v1));outline-offset:2px}
@@ -964,13 +975,13 @@ function gestures(c, hitFn) {
     drag = {t, x0: x, y0: y, d0, aPrev: Math.atan2(y - t.cy, x - t.cx), dth: 0, moved: false, lock: null};
     t.start && t.start();
     if (t.absolute) { t.drag({lock: 'xy', x, y, dx: 0, dy: 0, dr: 0, dth: 0}); syncAll(); }
-    c.canvas.style.cursor = 'grabbing';
+    c.canvas.style.cursor = 'grabbing'; c.drag = drag; Object.assign(drag, {x, y});
     showHud(t, x, y, t.modes[0], true);
   });
   c.canvas.addEventListener('pointermove', e => {
     const [x, y] = pos(e);
     if (!drag) {
-      const t = hitFn(x, y); c.canvas.style.cursor = t ? 'grab' : 'default';
+      const t = hitFn(x, y); c.canvas.style.cursor = t ? 'grab' : 'default'; c.hover = t ? t.id + ':' + (t.color || '') : null;
       if (t && e.pointerType === 'mouse') showHud(t, x, y, t.modes[0], false);
       return;
     }
@@ -988,6 +999,7 @@ function gestures(c, hitFn) {
       }
     }
     t.drag({lock: drag.lock, dr: Math.hypot(x - t.cx, y - t.cy) - drag.d0, dth: drag.dth, dx, dy, x, y});
+    drag.x = x; drag.y = y;
     syncAll(); showHud(t, x, y, drag.lock, true);
   });
   const end = e => {
@@ -995,31 +1007,31 @@ function gestures(c, hitFn) {
     const [x, y] = pos(e);
     if (!drag.moved && drag.t.tap) { drag.t.tap(); syncAll(); }
     showHud(drag.t, x, y, drag.lock || drag.t.modes[0], false);
-    drag = null; c.canvas.style.cursor = 'grab';
+    drag = null; c.drag = null; c.canvas.style.cursor = 'grab';
   };
   c.canvas.addEventListener('pointerup', end); c.canvas.addEventListener('pointercancel', end);
-  c.canvas.addEventListener('pointerleave', () => { if (!drag && !c.hud.live) c.hud.until = Math.min(c.hud.until, now() + 0.3); });
+  c.canvas.addEventListener('pointerleave', () => { c.hover = null; if (!drag && !c.hud.live) c.hud.until = Math.min(c.hud.until, now() + 0.3); });
 }
 function drawHud(c) {
   const hd = c.hud, t = now(); if (t > hd.until + 0.6 || !hd.name) return;
   const fadeIn = clamp((t - hd.born) / 0.18, 0, 1), fadeOut = hd.live ? 1 : clamp((hd.until - t) / 0.6 + 0.5, 0, 1);
   const a = (hd.live ? fadeIn : Math.min(fadeIn, fadeOut) * 0.85);
   if (a <= 0) return;
-  const g = c.g; g.save(); g.globalAlpha = a;
-  g.font = `500 22px ${MONO}`; const vw = g.measureText(hd.value).width;
-  g.font = `500 10px ${BODY}`; const nw = g.measureText(hd.name.toUpperCase()).width + hd.name.length * 1.4;
-  g.font = `400 11px ${MONO}`; const sw = hd.sub ? g.measureText(hd.sub).width : 0;
-  const bw = Math.max(vw, nw, sw) + 24, bh = hd.sub ? 70 : 54;
-  let bx = hd.x + 18, by = hd.y - bh - 14;
-  if (bx + bw > c.w - 6) bx = hd.x - bw - 18; if (by < 6) by = hd.y + 18; bx = clamp(bx, 6, c.w - bw - 6); by = clamp(by, 6, c.h - bh - 6);
-  g.fillStyle = theme.bg; g.globalAlpha = a * 0.82; roundRect(g, bx, by, bw, bh, 10); g.fill();
-  g.globalAlpha = a; g.strokeStyle = hd.color || theme.faint; g.lineWidth = 1; roundRect(g, bx + 0.5, by + 0.5, bw - 1, bh - 1, 10); g.stroke();
+  const g = c.g, S = c.hudScale || 1, F = v => Math.round(v * S); g.save(); g.globalAlpha = a;
+  g.font = `500 ${F(22)}px ${MONO}`; const vw = g.measureText(hd.value).width;
+  g.font = `500 ${F(10)}px ${BODY}`; const nw = g.measureText(hd.name.toUpperCase()).width + hd.name.length * 1.4 * S;
+  g.font = `400 ${F(11)}px ${MONO}`; const sw = hd.sub ? g.measureText(hd.sub).width : 0;
+  const pad = F(12), bw = Math.max(vw, nw, sw) + pad * 2, bh = F(hd.sub ? 70 : 54), off = F(18);
+  let bx = hd.x + off, by = hd.y - bh - off;
+  if (bx + bw > c.w - 6) bx = hd.x - bw - off; if (by < 6) by = hd.y + off; bx = clamp(bx, 6, Math.max(6, c.w - bw - 6)); by = clamp(by, 6, Math.max(6, c.h - bh - 6));
+  g.fillStyle = theme.bg; g.globalAlpha = a * 0.86; roundRect(g, bx, by, bw, bh, F(10)); g.fill();
+  g.globalAlpha = a; g.strokeStyle = hd.color || theme.faint; g.lineWidth = S > 1 ? 1.5 : 1; roundRect(g, bx + 0.5, by + 0.5, bw - 1, bh - 1, F(10)); g.stroke();
   g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-  g.fillStyle = theme.muted; g.font = `500 10px ${BODY}`; if ('letterSpacing' in g) g.letterSpacing = '1.4px';
-  g.fillText(hd.name.toUpperCase(), bx + 12, by + 19); if ('letterSpacing' in g) g.letterSpacing = '0px';
-  g.fillStyle = theme.ink; g.font = `500 22px ${MONO}`; g.shadowColor = hd.color || theme.ink; g.shadowBlur = 12;
-  g.fillText(hd.value, bx + 12, by + 44); g.shadowBlur = 0;
-  if (hd.sub) { g.fillStyle = theme.muted; g.font = `400 11px ${MONO}`; g.fillText(hd.sub, bx + 12, by + 61); }
+  g.fillStyle = theme.muted; g.font = `500 ${F(10)}px ${BODY}`; if ('letterSpacing' in g) g.letterSpacing = (1.4 * S).toFixed(1) + 'px';
+  g.fillText(hd.name.toUpperCase(), bx + pad, by + F(19)); if ('letterSpacing' in g) g.letterSpacing = '0px';
+  g.fillStyle = theme.ink; g.font = `500 ${F(22)}px ${MONO}`; g.shadowColor = hd.color || theme.ink; g.shadowBlur = 12;
+  g.fillText(hd.value, bx + pad, by + F(44)); g.shadowBlur = 0;
+  if (hd.sub) { g.fillStyle = theme.muted; g.font = `400 ${F(11)}px ${MONO}`; g.fillText(hd.sub, bx + pad, by + F(61)); }
   g.restore();
 }
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
@@ -1055,7 +1067,7 @@ const glow = key => echoGlow(hits.get(key));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 /* ---------- KLANG: all voices stacked ---------- */
-const klangC = track2d($('#klang'));
+const klangC = track2d($('#klang')); klangC.hudScale = 1.35;
 function kGeo() { const {w, h: H2} = klangC; return {cx: w / 2, cy: H2 / 2, Rmax: Math.min(w, H2) * 0.4}; }
 const voiceR = (t, G) => G.Rmax * (0.14 + 0.86 * effVol(t));
 function voiceK(t, G) { const R = voiceR(t, G); return t.engine === 'shape' ? R / Math.max(1e-6, t.sd.ext) : R; }
@@ -1071,24 +1083,29 @@ function shapeHandles(t, G) {
     {id: 'corner', glyph: 'diamond', at: P(d.iV1), cx: G.cx, cy: G.cy, color, modes: ['t'],
       start() { this.n0 = s.n; const [x0, y0] = P(d.iV0); this.a0 = Math.atan2(y0 - G.cy, x0 - G.cx); },
       drag({x, y}) { let da = Math.abs(Math.atan2(y - G.cy, x - G.cx) - this.a0); if (da > Math.PI) da = TAU - da; const n = clamp(Math.round(TAU / Math.max(0.3, da)), 3, 12); if (n !== s.n) { s.n = n; updateShape(t); } },
+      tag: () => s.round >= 0.98 ? 'corners' : s.n + ' corners',
       label: () => ['Corners', String(s.n), s.round >= 0.98 ? 'the shape is a circle now' : ['', '', '', 'triangle', 'square', 'pentagon', 'hexagon', 'heptagon', 'octagon', 'nonagon', 'decagon', 'hendecagon', 'dodecagon'][s.n]]},
     {id: 'edge', glyph: 'ring', at: P(d.iMid), cx: G.cx, cy: G.cy, color, modes: ['r'],
       start() { this.v0 = s.round > 0 ? s.round : -s.star; },
       drag({dr}) { const v = clamp(this.v0 + dr / (R * 0.7), -0.85, 1); s.round = Math.max(0, v); s.star = Math.max(0, -v); updateShape(t); },
+      tag: () => s.star > 0 ? 'star ' + Math.round(s.star * 100) + '%' : s.round >= 0.99 ? 'circle' : 'round ' + Math.round(s.round * 100) + '%',
       label: () => s.star > 0 ? ['Star', Math.round(s.star * 100) + ' %', 'drag outward to round it'] : ['Rounding', s.round >= 0.99 ? 'circle' : Math.round(s.round * 100) + ' %', 'drag inward for a star']},
     {id: 'hub', glyph: 'plus', at: hub, cx: hub[0], cy: hub[1], color, modes: ['x'],
       start() { this.e0 = s.ecc; },
       drag({dx}) { s.ecc = clamp(this.e0 + dx / (R * 0.8), 0, 0.95); if (s.ecc > 0 && s.trace !== 'angle') s.trace = 'angle'; updateShape(t); },
+      tag: () => s.ecc > 0 ? 'hub ' + Math.round(s.ecc * 100) + '%' : 'hub',
       label: () => ['Eccentricity', Math.round(s.ecc * 100) + ' %', s.ecc > 0.4 ? 'approaching a sawtooth' : 'drag the hub sideways']},
     {id: 'stretch', glyph: 'square', at: P(d.i0), cx: G.cx, cy: G.cy, color, modes: ['r'],
       start() { this.s0 = s.stretch; },
       drag({dr}) { s.stretch = clamp(this.s0 + dr / (R * 0.8), -1, 1); updateShape(t); },
+      tag: () => Math.abs(s.stretch) < 0.01 ? 'stretch' : 'stretch ' + fmt(2 ** (2 * s.stretch), 1) + ':1',
       label: () => ['Stretch', fmt(2 ** (2 * s.stretch)) + ' : 1', 'the shape becomes an ellipse or rhombus']},
   ];
 }
 function orbitHandles(t, G) {
   const o = t.orbit, color = theme.voice[tracks.indexOf(t)], R = voiceR(t, G);
   return [2, 3].map(a => ({id: 'arm' + a, glyph: 'arm', arm: a, at: armHandle(t, G, a), cx: G.cx, cy: G.cy, color, modes: ['r', 't'],
+    tag: () => `circle ${a} · ${RATIOS[a === 2 ? o.r2 : o.r3].l}`,
     start() { this.r0 = a === 2 ? o.rad2 : o.rad3; this.i0 = a === 2 ? o.r2 : o.r3; },
     drag({lock, dr, dth}) {
       if (lock === 'r') { const v = clamp(this.r0 + dr / (R * 0.84), 0, 1); if (a === 2) o.rad2 = v; else o.rad3 = v; }
@@ -1121,7 +1138,7 @@ function distToPath(t, G, x, y) {
 }
 function klangHit(x, y) {
   const G = kGeo(), sel = tracks[state.sel];
-  let best = null, bd = 16;
+  let best = null, bd = 26;
   if (!sel.mute) {
     const hs = sel.engine === 'shape' ? shapeHandles(sel, G) : orbitHandles(sel, G);
     for (const hd of hs) { const d = Math.hypot(hd.at[0] - x, hd.at[1] - y); if (d < bd) { bd = d; best = hd; } }
@@ -1134,18 +1151,59 @@ function klangHit(x, y) {
 }
 gestures(klangC, klangHit);
 
-function drawHandle(g, hd, hot) {
-  const [x, y] = hd.at, r = hot ? 7 : 5.5;
-  g.save(); g.lineWidth = 1.5; g.strokeStyle = hd.color; g.fillStyle = theme.bg;
-  g.shadowColor = hd.color; g.shadowBlur = hot ? 14 : 8;
+function drawHandle(g, hd, state_, G) {
+  const [x, y] = hd.at, hot = state_ === 'active' || state_ === 'hover', r = state_ === 'active' ? 14 : hot ? 13 : 11;
+  g.save(); g.lineWidth = 2; g.strokeStyle = hd.color; g.fillStyle = theme.bg;
+  g.shadowColor = hd.color; g.shadowBlur = hot ? 22 : 12;
   g.beginPath();
-  if (hd.glyph === 'diamond') { g.moveTo(x, y - r - 1.5); g.lineTo(x + r + 1.5, y); g.lineTo(x, y + r + 1.5); g.lineTo(x - r - 1.5, y); g.closePath(); }
-  else if (hd.glyph === 'square') g.rect(x - r, y - r, r * 2, r * 2);
+  if (hd.glyph === 'diamond') { const q = r * 1.25; g.moveTo(x, y - q); g.lineTo(x + q, y); g.lineTo(x, y + q); g.lineTo(x - q, y); g.closePath(); }
+  else if (hd.glyph === 'square') { const q = r * 0.9; g.rect(x - q, y - q, q * 2, q * 2); }
   else g.arc(x, y, r, 0, TAU);
   g.fill(); g.stroke(); g.shadowBlur = 0;
-  if (hd.glyph === 'plus') { g.beginPath(); g.moveTo(x - r + 2, y); g.lineTo(x + r - 2, y); g.moveTo(x, y - r + 2); g.lineTo(x, y + r - 2); g.stroke(); }
-  if (hd.glyph === 'ring') dot(g, x, y, 2, hd.color);
-  if (hd.glyph === 'arm') text(g, String(hd.arm), x, y + 0.5, hd.color, 9, 'center', 'middle');
+  if (hot) { g.globalAlpha = 0.25; g.fillStyle = hd.color; g.fill(); g.globalAlpha = 1; }
+  g.lineWidth = 2;
+  if (hd.glyph === 'plus') { const q = r * 0.55; g.beginPath(); g.moveTo(x - q, y); g.lineTo(x + q, y); g.moveTo(x, y - q); g.lineTo(x, y + q); g.stroke(); }
+  if (hd.glyph === 'ring') { g.beginPath(); g.arc(x, y, r * 0.45, 0, TAU); g.stroke(); }
+  if (hd.glyph === 'diamond') dot(g, x, y, 2.6, hd.color);
+  if (hd.glyph === 'square') { g.beginPath(); g.moveTo(x - r * 0.45, y); g.lineTo(x + r * 0.45, y); g.stroke(); }
+  if (hd.glyph === 'arm') text(g, String(hd.arm), x, y + 0.5, hd.color, 12, 'center', 'middle', BODY);
+  g.restore();
+  // label pill pointing away from the centre
+  if (!hd.tag || state_ === 'dim') return;
+  let dx = x - G.cx, dy = y - G.cy, d = Math.hypot(dx, dy); if (d < 6) { dx = 0; dy = 1; d = 1; }
+  const ux = dx / d, uy = dy / d, label = hd.tag();
+  g.save(); g.font = `500 12px ${BODY}`;
+  const tw = g.measureText(label).width + 16, th = 22, gap = r + 10;
+  let lx = x + ux * gap + (ux >= 0 ? 0 : -tw), ly = y + uy * gap - th / 2;
+  if (Math.abs(uy) > 0.8) lx = x - tw / 2;
+  lx = clamp(lx, 4, Math.max(4, G.w - tw - 4)); ly = clamp(ly, 4, Math.max(4, G.h - th - 4));
+  g.globalAlpha = hot ? 0.95 : 0.78; g.fillStyle = theme.bg; roundRect(g, lx, ly, tw, th, 11); g.fill();
+  g.strokeStyle = hd.color; g.lineWidth = 1; g.globalAlpha = hot ? 1 : 0.55; roundRect(g, lx + 0.5, ly + 0.5, tw - 1, th - 1, 10.5); g.stroke();
+  g.globalAlpha = hot ? 1 : 0.85; g.fillStyle = theme.ink; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(label, lx + 8, ly + th / 2 + 0.5);
+  g.restore();
+}
+function arrowHead(g, x, y, ang, size) { g.beginPath(); g.moveTo(x + Math.cos(ang) * size, y + Math.sin(ang) * size); g.lineTo(x + Math.cos(ang + 2.5) * size, y + Math.sin(ang + 2.5) * size); g.lineTo(x + Math.cos(ang - 2.5) * size, y + Math.sin(ang - 2.5) * size); g.closePath(); g.fill(); }
+/* what the drag is doing, drawn on the canvas: a radial ray, a turning arc or a sideways track */
+function drawGuides(c, G) {
+  const d = c.drag; if (!d || !d.moved) return;
+  const t = d.t, g = c.g, col = t.color || theme.ink, lock = d.lock;
+  g.save(); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1.6; g.globalAlpha = 0.85;
+  if (lock === 'r') {
+    const ang = Math.atan2(d.y - t.cy, d.x - t.cx), r = Math.hypot(d.x - t.cx, d.y - t.cy), ux = Math.cos(ang), uy = Math.sin(ang);
+    g.setLineDash([5, 6]); g.beginPath(); g.moveTo(t.cx, t.cy); g.lineTo(t.cx + ux * (r + 34), t.cy + uy * (r + 34)); g.stroke();
+    g.globalAlpha = 0.3; g.beginPath(); g.arc(t.cx, t.cy, r, 0, TAU); g.stroke(); g.setLineDash([]); g.globalAlpha = 0.9;
+    arrowHead(g, d.x + ux * 26, d.y + uy * 26, ang, 7); arrowHead(g, d.x - ux * 26, d.y - uy * 26, ang + Math.PI, 7);
+  } else if (lock === 't') {
+    const r = Math.max(28, d.d0), a0 = Math.atan2(d.y0 - t.cy, d.x0 - t.cx), a1 = a0 + d.dth;
+    g.lineWidth = 3; g.globalAlpha = 0.18; g.beginPath(); g.arc(t.cx, t.cy, r, 0, TAU); g.stroke();
+    g.globalAlpha = 0.9; g.beginPath(); g.arc(t.cx, t.cy, r, a0, a1, d.dth < 0); g.stroke();
+    arrowHead(g, t.cx + r * Math.cos(a1), t.cy + r * Math.sin(a1), a1 + (d.dth < 0 ? -Math.PI / 2 : Math.PI / 2), 8);
+    dot(g, t.cx + r * Math.cos(a0), t.cy + r * Math.sin(a0), 3.5, col);
+  } else if (lock === 'x') {
+    const R = G.Rmax * 0.95; g.setLineDash([5, 6]); g.beginPath(); g.moveTo(G.cx - R, t.cy); g.lineTo(G.cx + R, t.cy); g.stroke(); g.setLineDash([]);
+    for (let k = 0; k <= 4; k++) { const x = G.cx + R * k / 4; g.beginPath(); g.moveTo(x, t.cy - 6); g.lineTo(x, t.cy + 6); g.stroke(); }
+    arrowHead(g, d.x + 26, d.y, 0, 7); arrowHead(g, d.x - 26, d.y, Math.PI, 7);
+  }
   g.restore();
 }
 /* the voice filter applied to the geometry: H(f) of LP·HP, 2nd order */
@@ -1254,9 +1312,12 @@ function drawKlang(time) {
   g.globalCompositeOperation = 'source-over';
   const sel = tracks[state.sel];
   const hs = sel.mute ? [] : sel.engine === 'shape' ? shapeHandles(sel, G) : orbitHandles(sel, G);
+  drawGuides(c, Object.assign({w, h: H2}, G));
+  const activeId = c.drag ? c.drag.t.id : null;
   for (const hd of hs) {
-    if (hd.glyph === 'arm') { g.save(); g.setLineDash([2, 4]); g.strokeStyle = hd.color; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(G.cx, G.cy); g.lineTo(hd.at[0], hd.at[1]); g.stroke(); g.restore(); }
-    drawHandle(g, hd, c.hud.live && c.hud.color === hd.color);
+    if (hd.glyph === 'arm') { g.save(); g.setLineDash([3, 5]); g.lineWidth = 1.4; g.strokeStyle = hd.color; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(G.cx, G.cy); g.lineTo(hd.at[0], hd.at[1]); g.stroke(); g.restore(); }
+    const st = activeId ? (activeId === hd.id ? 'active' : 'dim') : (c.hover === hd.id + ':' + hd.color ? 'hover' : 'idle');
+    drawHandle(g, hd, st, Object.assign({w, h: H2}, G));
   }
   drawHud(c);
 }
@@ -1308,8 +1369,8 @@ function drawFilterPad() {
   glowPath(g, curve, col, 0.9, 1.6);
   g.globalCompositeOperation = 'source-over';
   for (const hd of filterTargets(c)) {
-    const [x, y] = hd.at; g.save(); g.shadowColor = col; g.shadowBlur = 12; dot(g, x, y, 9, theme.bg, col); g.restore();
-    text(g, hd.id.toUpperCase(), x, y + 0.5, theme.ink, 8.5, 'center', 'middle', BODY);
+    const [x, y] = hd.at; g.save(); g.lineWidth = 2; g.shadowColor = col; g.shadowBlur = 16; dot(g, x, y, 13, theme.bg, col); g.restore();
+    text(g, hd.id.toUpperCase(), x, y + 0.5, theme.ink, 10.5, 'center', 'middle', BODY);
   }
   drawHud(c);
 }
