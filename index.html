@@ -337,6 +337,7 @@ details > .grid,details > .stack{margin-top:10px}
         <div class="grid" id="plateCtl" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))"></div>
         <div class="row" id="plateBtns"></div>
         <p class="hint">A metal plate sprinkled with sand and set ringing. Each tone you play excites the plate's nearest resonance, a mode with <b>m</b> and <b>n</b> half-waves across it. The sand is thrown off the parts that move and comes to rest on the <b>nodal lines</b> that stand still. Higher notes give finer figures. <b>Plate pitch</b> is the plate's lowest mode: a larger or thinner plate rings lower. A narrow <b>resonance</b> makes the sand move only when a note hits a mode.</p>
+        <p class="hint">Turn down <b>gravity</b> and the plate throws the sand into the air. On an <b>open plate</b> in weightlessness it drifts off over the top. In a <b>closed box</b> it bounces between plate, walls and lid as a granular gas. Each collision between grains loses a little energy, so the grains gather in clusters, and grains that land on a still line come to rest there.</p>
       </div>
     </div>
   </section>
@@ -401,7 +402,7 @@ details > .grid,details > .stack{margin-top:10px}
       <article><h3>The golden angle</h3><p>137.5° is the turn that is hardest to approximate with fractions. The seeds never land in the same place yet spread evenly. Drag the angle away from it and watch the sunflower fall apart into arms: 120° gives three, 90° gives four.</p></article>
       <article><h3>Echo and room</h3><p>An echo is the same wave coming back after a set time, weaker each round, so every echo sends a copy of the shape outward, in time. A room is thousands of tiny echoes melting into a tail, shown here as glow that shines brighter and lingers longer.</p></article>
       <article><h3>The filter shapes the shape</h3><p>A low-pass filter removes high overtones, and the overtones are what make corners sharp. Close the low-pass and the square rounds off until only the circle, the fundamental, is left. The dashed outline is the original shape and the glowing line is what the filter lets through.</p></article>
-      <article><h3>Chladni figures</h3><p>In 1787 Ernst Chladni drew a violin bow along the edge of a sand-covered plate. The sand jumped off the moving parts and drew lines where the plate stood still. Each figure is a <b>mode</b>, a standing wave with m and n half-waves across the plate, and its pitch rises with m² + n². Notes that hit no mode barely move the sand.</p></article>
+      <article><h3>Chladni figures</h3><p>In 1787 Ernst Chladni drew a violin bow along the edge of a sand-covered plate. The sand jumped off the moving parts and drew lines where the plate stood still. Each figure is a <b>mode</b>, a standing wave with m and n half-waves across the plate, and its pitch rises with m² + n². Notes that hit no mode barely move the sand. The figure needs gravity: it brings the thrown grains back to the plate until they land on a still line. Without it they float away, and in a closed box they become a granular gas that gathers in clusters.</p></article>
       <article><h3>Scales as polygons</h3><p>In the tone wheel the whole-tone scale is a hexagon, an augmented chord a triangle and a diminished seventh a square. Twelve pure fifths are almost seven octaves. The gap, the Pythagorean comma of 23.5 cents, is why the tunings sound different.</p></article>
       <article><h3>The octave of light</h3><p>Visible light spans about one octave, 400 to 790 THz. Raise A 440 Hz by forty octaves and you land at 484 THz, about 620 nm, which is orange. The note colours are built on that sum. It is a play with numbers: eyes and ears work differently and no note has a real colour. Newton tied seven colours to seven notes and Scriabin coloured the circle of fifths.</p>
         <div class="lightstrip" id="lightstrip"></div></article>
@@ -1884,8 +1885,10 @@ function drawScope() {
    downhill, so it settles on the nodal lines. Silence leaves the sand where it lies. */
 const plateC = track2d($('#plate'));
 const PG = 72, PM = 22, PSAND = 8000;
-const plate = {f1: 20, width: 45, count: 4000, listen: 'strong', field: true,
-  px: new Float32Array(PSAND), py: new Float32Array(PSAND), shake: 0, vis: 0, col: null, lastMs: 0, msg: '',
+const PBOX = 0.3, PGRAV = 0.01, PKV = 0.03, PGAM = 0.9, PC = 16, PCZ = 6;  // box height (plate widths), 1 g, launch speed, plate acceleration at full shake (in g), collision cells
+const plate = {f1: 20, width: 45, count: 4000, listen: 'strong', field: true, grav: 1, box: 'open',
+  px: new Float32Array(PSAND), py: new Float32Array(PSAND), pz: new Float32Array(PSAND),
+  vx: new Float32Array(PSAND), vy: new Float32Array(PSAND), vz: new Float32Array(PSAND), live: new Uint8Array(PSAND), cell: new Float32Array(PC * PC * PCZ * 4), shake: 0, vis: 0, col: null, lastMs: 0, msg: '',
   E: new Float32Array(PG * PG), GX: new Float32Array(PG * PG), GY: new Float32Array(PG * PG), spec: null, td: null, img: null, off: null};
 const pcos = []; for (let m = 0; m <= PM; m++) { const a = new Float32Array(PG); for (let i = 0; i < PG; i++) a[i] = Math.cos(Math.PI * m * i / (PG - 1)); pcos.push(a); }
 const PMODES = [];
@@ -1895,7 +1898,7 @@ for (let m = 0; m <= PM; m++) for (let n = m; n <= PM; n++) {
 }
 PMODES.sort((a, b) => a.l - b.l);
 const pW = new Float32Array(PMODES.length), pT = new Float32Array(PMODES.length);
-function spreadSand() { for (let i = 0; i < PSAND; i++) { plate.px[i] = Math.random(); plate.py[i] = Math.random(); } }
+function spreadSand() { for (let i = 0; i < PSAND; i++) { plate.px[i] = Math.random(); plate.py[i] = Math.random(); plate.pz[i] = plate.vx[i] = plate.vy[i] = plate.vz[i] = 0; plate.live[i] = 1; } }
 spreadSand();
 function nearestMode(f) {
   let best = -1, bc = 1e9;
@@ -1957,46 +1960,99 @@ function drawPlate(ms) {
   plate.shake += (target - plate.shake) * Math.min(1, (target > plate.shake ? 0.5 : 0.12) * dt);
   plate.vis += ((domK >= 0 ? pW[domK] : 0) - plate.vis) * Math.min(1, 0.1 * dt);
   if (L.top) plate.col = noteColor(L.top.f);
-  // move the sand
-  const sh = plate.shake * dt, kick = 0.02 * sh, pull = 0.00025 * sh, E = plate.E, GX = plate.GX, GY = plate.GY, n = plate.count, P1 = PG - 1;
-  if (sh > 0.002 && domK >= 0) for (let p = 0; p < n; p++) {
-    let x = plate.px[p], y = plate.py[p];
+  // move the sand. A grain on the plate creeps: it is jostled where the plate moves and slides towards the still
+  // lines. If the plate throws it higher than a small hop, it flies under the chosen gravity, bounces off the
+  // walls (and the lid of a closed box) and loses a little energy in collisions with the grains around it.
+  // A grain leaves the plate when the plate's acceleration beats gravity, as on a real plate. Here full shake
+  // reaches 0.9 g, so on Earth the sand only creeps; on the Moon the louder parts of the plate throw it.
+  const sh = plate.shake, E = plate.E, GX = plate.GX, GY = plate.GY, n = plate.count, P1 = PG - 1;
+  const G = plate.grav * PGRAV, closed = plate.box === 'closed', X = plate.px, Y = plate.py, Z = plate.pz, VX = plate.vx, VY = plate.vy, VZ = plate.vz, live = plate.live, C = plate.cell;
+  const kick = 0.02 * sh * dt, pull = 0.00025 * sh * dt, cellOf = (x, y, z) => ((Math.min(PCZ - 1, z / PBOX * PCZ | 0) * PC + Math.min(PC - 1, y * PC | 0)) * PC + Math.min(PC - 1, x * PC | 0)) * 4;
+  C.fill(0);
+  for (let p = 0; p < n; p++) if (live[p] && Z[p] > 0) { const c = cellOf(X[p], Y[p], Z[p]); C[c]++; C[c + 1] += VX[p]; C[c + 2] += VY[p]; C[c + 3] += VZ[p]; }
+  let flying = 0, lost = 0;
+  for (let p = 0; p < n; p++) {
+    if (!live[p]) { lost++; continue; }
+    let x = X[p], y = Y[p], z = Z[p], vx = VX[p], vy = VY[p], vz = VZ[p];
+    if (z > 0) {
+      const c = cellOf(x, y, z), cnt = C[c];
+      if (cnt > 1) { const k = Math.min(0.3, 0.004 * (cnt - 1) * dt); vx += (C[c + 1] / cnt - vx) * k; vy += (C[c + 2] / cnt - vy) * k; vz += (C[c + 3] / cnt - vz) * k; }
+      const dr = 1 - 0.002 * dt; vx *= dr; vy *= dr; vz *= dr;
+      vz -= G * dt; x += vx * dt; y += vy * dt; z += vz * dt;
+      if (x < 0) { x = -x; vx = -0.8 * vx; } else if (x > 1) { x = 2 - x; vx = -0.8 * vx; }
+      if (y < 0) { y = -y; vy = -0.8 * vy; } else if (y > 1) { y = 2 - y; vy = -0.8 * vy; }
+      if (z > PBOX) { if (closed) { z = 2 * PBOX - z; vz = -0.8 * vz; } else if (z > PBOX * 1.5) { live[p] = 0; lost++; continue; } }
+      if (z > 0) { X[p] = x; Y[p] = y; Z[p] = z; VX[p] = vx; VY[p] = vy; VZ[p] = vz; flying++; continue; }
+      z = 0; vz = -0.3 * vz; vx *= 0.6; vy *= 0.6;   // lands: most of the bounce is lost in the sand
+    }
     const fx = x * P1, fy = y * P1, i = Math.min(P1 - 1, fx | 0), j = Math.min(P1 - 1, fy | 0), u = fx - i, v = fy - j, o = j * PG + i;
-    const e = (E[o] * (1 - u) + E[o + 1] * u) * (1 - v) + (E[o + PG] * (1 - u) + E[o + PG + 1] * u) * v, a = Math.sqrt(e);
-    const oc = Math.round(fy) * PG + Math.round(fx);
-    x += (Math.random() * 2 - 1) * kick * a - clamp(GX[oc] * pull, -0.002, 0.002);
-    y += (Math.random() * 2 - 1) * kick * a - clamp(GY[oc] * pull, -0.002, 0.002);
-    plate.px[p] = x < 0 ? -x : x > 1 ? 2 - x : x; plate.py[p] = y < 0 ? -y : y > 1 ? 2 - y : y;
+    const a = sh * Math.sqrt((E[o] * (1 - u) + E[o + 1] * u) * (1 - v) + (E[o + PG] * (1 - u) + E[o + PG + 1] * u) * v);
+    const oc = Math.round(fy) * PG + Math.round(fx), gx = clamp(GX[oc] * 0.00008, -0.003, 0.003), gy = clamp(GY[oc] * 0.00008, -0.003, 0.003);
+    if (a > 0.003 && domK >= 0 && a * PGAM > plate.grav) vz += a * PKV * (0.4 + 0.6 * Math.random());
+    if (vz > (G > 0 ? 2 * G * dt : 1e-4)) {
+      vx += (Math.random() * 2 - 1) * a * 0.004 - gx * a; vy += (Math.random() * 2 - 1) * a * 0.004 - gy * a; z = 1e-6; flying++;
+    } else {
+      vx = vy = vz = 0;
+      if (a > 0.002 && domK >= 0) {
+        x += (Math.random() * 2 - 1) * kick * a / sh - clamp(GX[oc] * pull, -0.002, 0.002);
+        y += (Math.random() * 2 - 1) * kick * a / sh - clamp(GY[oc] * pull, -0.002, 0.002);
+        x = x < 0 ? -x : x > 1 ? 2 - x : x; y = y < 0 ? -y : y > 1 ? 2 - y : y;
+      }
+    }
+    X[p] = x; Y[p] = y; Z[p] = z; VX[p] = vx; VY[p] = vy; VZ[p] = vz;
   }
-  // draw the plate, the faint vibration and the sand
-  const S = Math.min(w, H2) * 0.9, x0 = (w - S) / 2, y0 = (H2 - S) / 2;
+  // draw from above: the plate at the bottom, the lid (or the open top) nearer, so a grain in the air looks larger
+  const S = Math.min(w, H2) * 0.94, Sp = S * 0.8, cx = w / 2, cy = H2 / 2, x0 = cx - Sp / 2, y0 = cy - Sp / 2;
+  const kz = z => Sp + (S - Sp) * z / PBOX;
   g.fillStyle = theme.surface; g.strokeStyle = theme.line; g.lineWidth = 1;
-  g.beginPath(); g.roundRect ? g.roundRect(x0, y0, S, S, 6) : g.rect(x0, y0, S, S); g.fill(); g.stroke();
+  g.beginPath(); g.roundRect ? g.roundRect(x0, y0, Sp, Sp, 4) : g.rect(x0, y0, Sp, Sp); g.fill(); g.stroke();
   if (plate.field && plate.vis > 0.01 && plate.col) {
     if (!plate.off) { plate.off = document.createElement('canvas'); plate.off.width = plate.off.height = PG; plate.img = plate.off.getContext('2d').createImageData(PG, PG); }
     const [r, gg, b] = plate.col.match(/\d+/g).map(Number), d = plate.img.data, al = 140 * clamp(plate.vis, 0, 1) * (0.35 + 0.65 * plate.shake);
     for (let i = 0; i < E.length; i++) { d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = al * E[i]; }
     plate.off.getContext('2d').putImageData(plate.img, 0, 0);
-    g.imageSmoothingEnabled = true; g.drawImage(plate.off, x0, y0, S, S);
+    g.imageSmoothingEnabled = true; g.drawImage(plate.off, x0, y0, Sp, Sp);
   }
-  g.fillStyle = '#eadfc6'; g.globalAlpha = 0.85; const ds = Math.max(1.1, S / 360);
-  for (let p = 0; p < n; p++) g.fillRect(x0 + plate.px[p] * S - ds / 2, y0 + plate.py[p] * S - ds / 2, ds, ds);
+  const ds = Math.max(1.1, Sp / 330);
+  g.fillStyle = '#eadfc6'; g.globalAlpha = 0.85;
+  for (let p = 0; p < n; p++) if (live[p] && Z[p] === 0) g.fillRect(x0 + X[p] * Sp - ds / 2, y0 + Y[p] * Sp - ds / 2, ds, ds);
+  if (flying) {
+    g.fillStyle = '#000'; g.globalAlpha = 0.45;   // shadows straight below, so a hop reads as a hop
+    for (let p = 0; p < n; p++) if (live[p] && Z[p] > 0) g.fillRect(x0 + X[p] * Sp - ds / 2, y0 + Y[p] * Sp - ds / 2, ds, ds);
+    g.fillStyle = '#eadfc6';
+    for (let p = 0; p < n; p++) if (live[p] && Z[p] > 0) {
+      const k = kz(Z[p]), r = ds * (1 + 1.4 * Z[p] / PBOX);
+      g.globalAlpha = Z[p] > PBOX ? 0.85 * clamp((1.5 * PBOX - Z[p]) / (0.5 * PBOX), 0, 1) : 0.85;
+      g.fillRect(cx + (X[p] - 0.5) * k - r / 2, cy + (Y[p] - 0.5) * k - r / 2, r, r);
+    }
+  }
   g.globalAlpha = 1;
-  if (!ac) text(g, 'press Play: the sand follows what you hear', w / 2, y0 + S + (H2 - y0 - S) / 2 + 4, theme.muted, 11, 'center');
+  if (closed) {   // glass walls from the plate's corners up to the lid
+    const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]], lo = q.map(([a, b]) => [cx + a * Sp / 2, cy + b * Sp / 2]), hi = q.map(([a, b]) => [cx + a * S / 2, cy + b * S / 2]);
+    g.strokeStyle = theme.faint; g.lineWidth = 1; g.beginPath();
+    for (let i = 0; i < 4; i++) { g.moveTo(lo[i][0], lo[i][1]); g.lineTo(hi[i][0], hi[i][1]); }
+    g.rect(cx - S / 2, cy - S / 2, S, S); g.stroke();
+    g.fillStyle = theme.ink; g.globalAlpha = 0.025; g.fillRect(cx - S / 2, cy - S / 2, S, S); g.globalAlpha = 1;
+  }
+  if (!ac) text(g, 'press Play: the sand follows what you hear', cx, cy + S / 2 + (H2 - cy - S / 2) / 2 + 4, theme.muted, 11, 'center');
   let msg = 'silent';
   if (L.top && L.top.k >= 0) {
     const md = PMODES[L.top.k], c = 1200 * Math.log2(L.top.f / (plate.f1 * md.l));
     msg = `${Math.round(L.top.f)} Hz → mode (${md.m}, ${md.n}) ${md.s > 0 ? '+' : '−'} at ${Math.round(plate.f1 * md.l)} Hz, ${c >= 0 ? '+' : '−'}${Math.abs(Math.round(c))} cents`;
   } else if (!ac) msg = 'not playing';
+  if (flying) msg += ` · ${flying < 10 ? flying : Math.round(flying / 10) * 10} grains in the air`;
+  if (lost) msg += ` · ${lost} gone over the top`;
   if (msg !== plate.msg) { plate.msg = msg; $('#plateReadout').textContent = msg; }
 }
 $('#plateListen').append(seg([['strong', 'Strongest tone'], ['all', 'All tones']], () => plate.listen, v => { plate.listen = v; }, 'Plate listens to'));
 $('#plateCtl').append(
   slider({label: 'Plate pitch', min: 0, max: 1, step: 0.001, get: () => Math.log2(plate.f1 / 5) / 4, set: v => { plate.f1 = 5 * 2 ** (4 * v); }, show: () => fmt(plate.f1, plate.f1 < 10 ? 1 : 0) + ' Hz'}),
   slider({label: 'Resonance', min: 10, max: 200, step: 1, get: () => plate.width, set: v => { plate.width = v; }, show: v => '± ' + v + ' cents'}),
-  slider({label: 'Sand', min: 500, max: PSAND, step: 500, get: () => plate.count, set: v => { plate.count = v; }, show: v => v + ' grains'}));
+  slider({label: 'Sand', min: 500, max: PSAND, step: 500, get: () => plate.count, set: v => { plate.count = v; }, show: v => v + ' grains'}),
+  slider({label: 'Gravity', min: 0, max: 1, step: 0.01, get: () => plate.grav, set: v => { plate.grav = v; },
+    show: v => v >= 0.995 ? '1 g, Earth' : Math.abs(v - 0.38) < 0.006 ? '0.38 g, Mars' : Math.abs(v - 0.17) < 0.006 ? '0.17 g, Moon' : v < 0.005 ? '0 g, weightless' : fmt(v, 2) + ' g'}));
 const fieldBtn = h('button', {class: 'btn', type: 'button', 'aria-pressed': 'true', onclick: () => { plate.field = !plate.field; fieldBtn.setAttribute('aria-pressed', String(plate.field)); }}, 'Show vibration');
-$('#plateBtns').append(h('button', {class: 'btn', type: 'button', onclick: spreadSand}, 'Spread sand'), fieldBtn);
+$('#plateBtns').append(seg([['open', 'Open plate'], ['closed', 'Closed box']], () => plate.box, v => { plate.box = v; }, 'Plate'), h('button', {class: 'btn', type: 'button', onclick: spreadSand}, 'Spread sand'), fieldBtn);
 
 /* ---------- PLAY: on-screen keys, computer keys, MIDI, Bluetooth MIDI, MIDI clock, Ableton Link ---------- */
 const play = {route: 'channel', input: 'all', clock: 'off', base: 48, held: new Map(), sustain: false, sustained: new Set(),
