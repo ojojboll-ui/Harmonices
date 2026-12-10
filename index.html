@@ -208,6 +208,10 @@ details > .grid,details > .stack{margin-top:10px}
 .lightstrip i{font-size:.55rem}
 .lightstrip span{display:block;width:100%;height:18px;border-radius:3px}
 .foot{color:var(--muted);font-size:.8rem;margin:0}
+/* chladni plate */
+.platebox{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:820px){.platebox{grid-template-columns:minmax(0,1fr)}}
+.platebox .canvas-wrap{background:var(--bg);border:1px solid var(--line);border-radius:14px}
 </style>
 </head>
 <body>
@@ -323,6 +327,19 @@ details > .grid,details > .stack{margin-top:10px}
     </div>
   </section>
 
+  <section class="pane" aria-label="Chladni plate">
+    <div class="pane-head"><h2>Chladni plate</h2><div id="plateListen"></div></div>
+    <div class="platebox">
+      <div class="canvas-wrap"><canvas id="plate" aria-label="A square metal plate covered in sand, shaken by the sound. The sand gathers on the lines that stand still."></canvas></div>
+      <div class="stack">
+        <p class="readout" id="plateReadout"></p>
+        <div class="grid" id="plateCtl" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))"></div>
+        <div class="row" id="plateBtns"></div>
+        <p class="hint">A metal plate sprinkled with sand and set ringing. Each tone you play excites the plate's nearest resonance, a mode with <b>m</b> and <b>n</b> half-waves across it. The sand is thrown off the parts that move and comes to rest on the <b>nodal lines</b> that stand still. Higher notes give finer figures. <b>Plate pitch</b> is the plate's lowest mode: a larger or thinner plate rings lower. A narrow <b>resonance</b> makes the sand move only when a note hits a mode.</p>
+      </div>
+    </div>
+  </section>
+
   <div class="lower">
     <section class="pane" aria-label="Tone wheel">
       <div class="pane-head"><h2>Tone wheel</h2>
@@ -383,6 +400,7 @@ details > .grid,details > .stack{margin-top:10px}
       <article><h3>The golden angle</h3><p>137.5° is the turn that is hardest to approximate with fractions. The seeds never land in the same place yet spread evenly. Drag the angle away from it and watch the sunflower fall apart into arms: 120° gives three, 90° gives four.</p></article>
       <article><h3>Echo and room</h3><p>An echo is the same wave coming back after a set time, weaker each round, so every echo sends a copy of the shape outward, in time. A room is thousands of tiny echoes melting into a tail, shown here as glow that shines brighter and lingers longer.</p></article>
       <article><h3>The filter shapes the shape</h3><p>A low-pass filter removes high overtones, and the overtones are what make corners sharp. Close the low-pass and the square rounds off until only the circle, the fundamental, is left. The dashed outline is the original shape and the glowing line is what the filter lets through.</p></article>
+      <article><h3>Chladni figures</h3><p>In 1787 Ernst Chladni drew a violin bow along the edge of a sand-covered plate. The sand jumped off the moving parts and drew lines where the plate stood still. Each figure is a <b>mode</b>, a standing wave with m and n half-waves across the plate, and its pitch rises with m² + n². Notes that hit no mode barely move the sand.</p></article>
       <article><h3>Scales as polygons</h3><p>In the tone wheel the whole-tone scale is a hexagon, an augmented chord a triangle and a diminished seventh a square. Twelve pure fifths are almost seven octaves. The gap, the Pythagorean comma of 23.5 cents, is why the tunings sound different.</p></article>
       <article><h3>The octave of light</h3><p>Visible light spans about one octave, 400 to 790 THz. Raise A 440 Hz by forty octaves and you land at 484 THz, about 620 nm, which is orange. The note colours are built on that sum. It is a play with numbers: eyes and ears work differently and no note has a real colour. Newton tied seven colours to seven notes and Scriabin coloured the circle of fifths.</p>
         <div class="lightstrip" id="lightstrip"></div></article>
@@ -619,7 +637,7 @@ function computeOrbit(o) {
 }
 
 /* ---------- audio ---------- */
-let ac = null, master, comp, delay, dFb, dWet, rvWet, conv, anL, anR, cosWave, irTimer = 0;
+let ac = null, master, comp, delay, dFb, dWet, rvWet, conv, anL, anR, anP, cosWave, irTimer = 0;
 const active = [];
 const qdB = q => 20 * Math.log10(q);
 function initAudio() {
@@ -641,6 +659,7 @@ function initAudio() {
   const sp = ac.createChannelSplitter(2); comp.connect(sp);
   anL = ac.createAnalyser(); anR = ac.createAnalyser(); anL.fftSize = anR.fftSize = 2048;
   sp.connect(anL, 0); sp.connect(anR, 1);
+  anP = ac.createAnalyser(); anP.fftSize = 8192; anP.smoothingTimeConstant = 0.5; comp.connect(anP);
   cosWave = ac.createPeriodicWave(new Float32Array([0, 1]), new Float32Array([0, 0]), {disableNormalization: true});
   tracks.forEach(t => {
     t.hpN = ac.createBiquadFilter(); t.hpN.type = 'highpass';
@@ -1857,6 +1876,127 @@ function drawScope() {
   g.globalCompositeOperation = 'lighter'; glowPath(g, path, theme.v2, 0.8, 1); g.globalCompositeOperation = 'source-over';
 }
 
+/* ---------- Chladni plate: sand on a square plate, shaken by the sound ----------
+   A free square plate rings in modes Z = cos(mπx)cos(nπy) ± cos(nπx)cos(mπy) whose pitch rises with m² + n².
+   The loudest tones in the output each pick the mode nearest in pitch (the ± pair is split a little, as on a
+   real plate). The time-averaged energy of those modes is the field; sand jumps where it is high and slides
+   downhill, so it settles on the nodal lines. Silence leaves the sand where it lies. */
+const plateC = track2d($('#plate'));
+const PG = 72, PM = 22, PSAND = 8000;
+const plate = {f1: 20, width: 45, count: 4000, listen: 'strong', field: true,
+  px: new Float32Array(PSAND), py: new Float32Array(PSAND), shake: 0, vis: 0, col: null, lastMs: 0, msg: '',
+  E: new Float32Array(PG * PG), GX: new Float32Array(PG * PG), GY: new Float32Array(PG * PG), spec: null, td: null, img: null, off: null};
+const pcos = []; for (let m = 0; m <= PM; m++) { const a = new Float32Array(PG); for (let i = 0; i < PG; i++) a[i] = Math.cos(Math.PI * m * i / (PG - 1)); pcos.push(a); }
+const PMODES = [];
+for (let m = 0; m <= PM; m++) for (let n = m; n <= PM; n++) {
+  const l = m * m + n * n; if (!l || l > 420) continue;
+  if (m === n) PMODES.push({m, n, s: 1, l}); else { PMODES.push({m, n, s: 1, l: l * 1.03}); PMODES.push({m, n, s: -1, l: l / 1.03}); }
+}
+PMODES.sort((a, b) => a.l - b.l);
+const pW = new Float32Array(PMODES.length), pT = new Float32Array(PMODES.length);
+function spreadSand() { for (let i = 0; i < PSAND; i++) { plate.px[i] = Math.random(); plate.py[i] = Math.random(); } }
+spreadSand();
+function nearestMode(f) {
+  let best = -1, bc = 1e9;
+  for (let k = 0; k < PMODES.length; k++) { const c = Math.abs(1200 * Math.log2(f / (plate.f1 * PMODES[k].l))); if (c < bc) { bc = c; best = k; } }
+  return [best, bc];
+}
+function plateListen() {
+  // find spectral peaks, give each one's nearest mode a target weight, and measure the loudness
+  pT.fill(0); let level = 0, res = 0, top = null;
+  if (ac && anP) {
+    if (!plate.spec) { plate.spec = new Float32Array(anP.frequencyBinCount); plate.td = new Float32Array(anP.fftSize); }
+    const sp = plate.spec, bin = ac.sampleRate / anP.fftSize; anP.getFloatFrequencyData(sp); anP.getFloatTimeDomainData(plate.td);
+    let ss = 0; for (let i = 0; i < plate.td.length; i++) ss += plate.td[i] * plate.td[i]; level = Math.sqrt(ss / plate.td.length);
+    const lo = Math.max(3, Math.floor(35 / bin)), hi = Math.min(sp.length - 3, Math.ceil(plate.f1 * 440 / bin));
+    let mx = -Infinity; for (let i = lo; i < hi; i++) if (sp[i] > mx) mx = sp[i];
+    const peaks = [];
+    if (mx > -85) for (let i = lo; i < hi; i++) {
+      const b = sp[i]; if (b < mx - 30 || b < sp[i - 1] || b < sp[i + 1] || b < sp[i - 2] || b < sp[i + 2]) continue;
+      const a0 = sp[i - 1], c0 = sp[i + 1], den = a0 - 2 * b + c0, p = den ? clamp(0.5 * (a0 - c0) / den, -0.5, 0.5) : 0;
+      peaks.push({f: (i + p) * bin, a: 10 ** (b / 20)});
+    }
+    peaks.sort((x, y) => y.a - x.a); peaks.length = Math.min(peaks.length, plate.listen === 'strong' ? 1 : 8);
+    const amax = peaks.length ? peaks[0].a : 1;
+    for (const pk of peaks) {
+      const [k, c] = nearestMode(pk.f), r = 1 / (1 + (c / plate.width) ** 2), w = (pk.a / amax) ** 2 * r;
+      pT[k] = Math.max(pT[k], w); res = Math.max(res, r * pk.a / amax);
+      if (!top) top = {f: pk.f, k, c};
+    }
+  }
+  return {level, res, top};
+}
+function plateField() {
+  // E = Σ w·Z², normalised to 0..1, plus its gradient in plate units
+  const E = plate.E, GX = plate.GX, GY = plate.GY; E.fill(0);
+  const idx = []; let wmax = 0;
+  for (let k = 0; k < pW.length; k++) if (pW[k] > 0.02) idx.push(k), wmax = Math.max(wmax, pW[k]);
+  idx.sort((a, b) => pW[b] - pW[a]); idx.length = Math.min(idx.length, plate.listen === 'strong' ? 1 : 6);
+  for (const k of idx) {
+    const {m, n, s} = PMODES[k], w = pW[k], cm = pcos[m], cn = pcos[n];
+    for (let j = 0; j < PG; j++) { const cmy = cm[j], cny = cn[j], o = j * PG; for (let i = 0; i < PG; i++) { const z = cn[i] * cmy + s * cm[i] * cny; E[o + i] += w * z * z; } }
+  }
+  let emax = 1e-9; for (let i = 0; i < E.length; i++) if (E[i] > emax) emax = E[i];
+  for (let i = 0; i < E.length; i++) E[i] /= emax;
+  const sc = (PG - 1) / 2;
+  for (let j = 0; j < PG; j++) for (let i = 0; i < PG; i++) {
+    const o = j * PG + i;
+    GX[o] = (E[j * PG + Math.min(PG - 1, i + 1)] - E[j * PG + Math.max(0, i - 1)]) * sc;
+    GY[o] = (E[Math.min(PG - 1, j + 1) * PG + i] - E[Math.max(0, j - 1) * PG + i]) * sc;
+  }
+  return idx.length ? idx[0] : -1;
+}
+function drawPlate(ms) {
+  const {g, w, h: H2} = plateC; g.clearRect(0, 0, w, H2); if (w < 40) return;
+  const dt = clamp((ms - (plate.lastMs || ms)) / 1000, 0, 0.05) * 60; plate.lastMs = ms;
+  const L = plateListen();
+  for (let k = 0; k < pW.length; k++) { const t = pT[k], r = t > pW[k] ? 0.3 : 0.12; pW[k] += (t - pW[k]) * Math.min(1, r * dt); }
+  const domK = plateField();
+  const target = clamp(L.level * 6, 0, 1) * (0.2 + 0.8 * L.res);
+  plate.shake += (target - plate.shake) * Math.min(1, (target > plate.shake ? 0.5 : 0.12) * dt);
+  plate.vis += ((domK >= 0 ? pW[domK] : 0) - plate.vis) * Math.min(1, 0.1 * dt);
+  if (L.top) plate.col = noteColor(L.top.f);
+  // move the sand
+  const sh = plate.shake * dt, kick = 0.02 * sh, pull = 0.00025 * sh, E = plate.E, GX = plate.GX, GY = plate.GY, n = plate.count, P1 = PG - 1;
+  if (sh > 0.002 && domK >= 0) for (let p = 0; p < n; p++) {
+    let x = plate.px[p], y = plate.py[p];
+    const fx = x * P1, fy = y * P1, i = Math.min(P1 - 1, fx | 0), j = Math.min(P1 - 1, fy | 0), u = fx - i, v = fy - j, o = j * PG + i;
+    const e = (E[o] * (1 - u) + E[o + 1] * u) * (1 - v) + (E[o + PG] * (1 - u) + E[o + PG + 1] * u) * v, a = Math.sqrt(e);
+    const oc = Math.round(fy) * PG + Math.round(fx);
+    x += (Math.random() * 2 - 1) * kick * a - clamp(GX[oc] * pull, -0.002, 0.002);
+    y += (Math.random() * 2 - 1) * kick * a - clamp(GY[oc] * pull, -0.002, 0.002);
+    plate.px[p] = x < 0 ? -x : x > 1 ? 2 - x : x; plate.py[p] = y < 0 ? -y : y > 1 ? 2 - y : y;
+  }
+  // draw the plate, the faint vibration and the sand
+  const S = Math.min(w, H2) * 0.9, x0 = (w - S) / 2, y0 = (H2 - S) / 2;
+  g.fillStyle = theme.surface; g.strokeStyle = theme.line; g.lineWidth = 1;
+  g.beginPath(); g.roundRect ? g.roundRect(x0, y0, S, S, 6) : g.rect(x0, y0, S, S); g.fill(); g.stroke();
+  if (plate.field && plate.vis > 0.01 && plate.col) {
+    if (!plate.off) { plate.off = document.createElement('canvas'); plate.off.width = plate.off.height = PG; plate.img = plate.off.getContext('2d').createImageData(PG, PG); }
+    const [r, gg, b] = plate.col.match(/\d+/g).map(Number), d = plate.img.data, al = 140 * clamp(plate.vis, 0, 1) * (0.35 + 0.65 * plate.shake);
+    for (let i = 0; i < E.length; i++) { d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = al * E[i]; }
+    plate.off.getContext('2d').putImageData(plate.img, 0, 0);
+    g.imageSmoothingEnabled = true; g.drawImage(plate.off, x0, y0, S, S);
+  }
+  g.fillStyle = '#eadfc6'; g.globalAlpha = 0.85; const ds = Math.max(1.1, S / 360);
+  for (let p = 0; p < n; p++) g.fillRect(x0 + plate.px[p] * S - ds / 2, y0 + plate.py[p] * S - ds / 2, ds, ds);
+  g.globalAlpha = 1;
+  if (!ac) text(g, 'press Play: the sand follows what you hear', w / 2, y0 + S + (H2 - y0 - S) / 2 + 4, theme.muted, 11, 'center');
+  let msg = 'silent';
+  if (L.top && L.top.k >= 0) {
+    const md = PMODES[L.top.k], c = 1200 * Math.log2(L.top.f / (plate.f1 * md.l));
+    msg = `${Math.round(L.top.f)} Hz → mode (${md.m}, ${md.n}) ${md.s > 0 ? '+' : '−'} at ${Math.round(plate.f1 * md.l)} Hz, ${c >= 0 ? '+' : '−'}${Math.abs(Math.round(c))} cents`;
+  } else if (!ac) msg = 'not playing';
+  if (msg !== plate.msg) { plate.msg = msg; $('#plateReadout').textContent = msg; }
+}
+$('#plateListen').append(seg([['strong', 'Strongest tone'], ['all', 'All tones']], () => plate.listen, v => { plate.listen = v; }, 'Plate listens to'));
+$('#plateCtl').append(
+  slider({label: 'Plate pitch', min: 0, max: 1, step: 0.001, get: () => Math.log2(plate.f1 / 5) / 4, set: v => { plate.f1 = 5 * 2 ** (4 * v); }, show: () => fmt(plate.f1, plate.f1 < 10 ? 1 : 0) + ' Hz'}),
+  slider({label: 'Resonance', min: 10, max: 200, step: 1, get: () => plate.width, set: v => { plate.width = v; }, show: v => '± ' + v + ' cents'}),
+  slider({label: 'Sand', min: 500, max: PSAND, step: 500, get: () => plate.count, set: v => { plate.count = v; }, show: v => v + ' grains'}));
+const fieldBtn = h('button', {class: 'btn', type: 'button', 'aria-pressed': 'true', onclick: () => { plate.field = !plate.field; fieldBtn.setAttribute('aria-pressed', String(plate.field)); }}, 'Show vibration');
+$('#plateBtns').append(h('button', {class: 'btn', type: 'button', onclick: spreadSand}, 'Spread sand'), fieldBtn);
+
 /* ---------- PLAY: on-screen keys, computer keys, MIDI, Bluetooth MIDI, MIDI clock, Ableton Link ---------- */
 const play = {route: 'channel', input: 'all', clock: 'off', base: 48, held: new Map(), sustain: false, sustained: new Set(),
   bend: [0, 0, 0], pressed: new Map(), midi: null, ws: null, link: null, needSync: false, lastStatus: ''};
@@ -2846,7 +2986,7 @@ function frame(ms) {
   requestAnimationFrame(frame);
   const time = ms / 1000, safe = f => { try { f(); } catch (e) { console.error(e); } };
   updateV(); if (play.needSync) { play.needSync = false; syncAll(); }
-  safe(() => drawKlang(time)); safe(drawStage); safe(drawWheel); safe(drawScope); safe(drawFilterPad); safe(drawEchoPad); safe(drawRoomPad); safe(drawPiano); safe(drawArp); safe(() => drawLfo(0)); safe(() => drawLfo(1)); safe(drawRec);
+  safe(() => drawKlang(time)); safe(drawStage); safe(drawWheel); safe(drawScope); safe(() => drawPlate(ms)); safe(drawFilterPad); safe(drawEchoPad); safe(drawRoomPad); safe(drawPiano); safe(drawArp); safe(() => drawLfo(0)); safe(() => drawLfo(1)); safe(drawRec);
 }
 requestAnimationFrame(frame);
 })();

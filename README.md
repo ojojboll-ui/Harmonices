@@ -30,6 +30,7 @@ Then open **http://localhost:20809** in Chrome or Edge. The bridge listens on 12
   - Arpeggiator patterns: Up, Down, Up/down, Star polygon {n/k}, Golden, Fibonacci, Random and As played. Rates from 1/4 to 1/32 with triplets, plus octaves, gate, swing and latch.
 - **Echo and room**: tempo-synced echo whose repeats send ripples through the shapes, and a convolution room that makes the shapes glow brighter and longer.
 - **Recordings**: record everything you hear. Takes are drawn as a spiral with two bars per turn and can be played back, exported as WebM/Opus (MP4 in Safari) or, in the standalone page, as 16-bit WAV.
+- **Chladni plate**: sand on a square plate, shaken in real time by what you hear. The loudest tone (or the eight loudest, with *All tones*) excites the plate's nearest mode, cos(mπx)cos(nπy) ± cos(nπx)cos(mπy), whose pitch rises with m² + n². The sand jumps off the moving parts and settles on the nodal lines, and lies still in silence. *Plate pitch* sets the lowest mode, *Resonance* how close a note must be to a mode to shake the sand, and *Spread sand* scatters it again.
 - **Tone wheel**: the scale as a polygon.
   - Tap a note to add it to the scale or take it out.
   - Drag around to transpose: one step is a semitone in chromatic order and a fifth in fifths order.
